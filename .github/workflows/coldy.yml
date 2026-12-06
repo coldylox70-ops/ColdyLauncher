@@ -1,0 +1,60 @@
+name: Coldy
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "What to run"
+        required: true
+        default: build-preview
+        type: choice
+        options:
+          - apply-overlay
+          - build-preview
+
+jobs:
+  apply-overlay:
+    if: ${{ inputs.task == 'apply-overlay' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack overlay
+        run: |
+          test -f coldy-overlay.zip || { echo "Upload coldy-overlay.zip to the repo root first"; exit 1; }
+          unzip -o coldy-overlay.zip
+          rm coldy-overlay.zip
+          bash scripts/coldy_apply_settings.sh
+      - name: Commit
+        run: |
+          git config user.name "coldy-bot"
+          git config user.email "coldy-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Add ColdyLauncher UI module and preview app"
+          git push
+
+  build-preview:
+    if: ${{ inputs.task == 'build-preview' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Language list (upstream build prerequisite)
+        run: |
+          chmod +x scripts/languagelist_updater.sh
+          bash scripts/languagelist_updater.sh || true
+      - name: Build preview APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :coldy_preview:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coldy-preview-debug-apk
+          path: coldy_preview/build/outputs/apk/debug/*.apk
